@@ -6,7 +6,7 @@
  * run telemetry, and user settings.
  */
 
-import { readFileSync, watchFile } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HttpResponse, RawSidecarServer } from '../../lib/sidecar_http.mjs';
@@ -22,18 +22,21 @@ const STATIC_ASSETS = {
 export function createSnakeSidecarApp({ storagePath, allowDefaultPort = false } = {}) {
   const app = new RawSidecarServer({ allowDefaultPort });
   const store = new SnakeStore(storagePath);
+  const cachedIndexHtml = readFileSync(join(__dirname, 'index.html'), 'utf-8');
+  const cachedStaticAssets = new Map(
+    Object.entries(STATIC_ASSETS).map(([route, [file, contentType]]) => [
+      route,
+      { body: readFileSync(join(__dirname, file), 'utf-8'), contentType },
+    ])
+  );
 
-  const serveIndex = () => readFileSync(join(__dirname, 'index.html'), 'utf-8');
+  const serveIndex = () => cachedIndexHtml;
   app.page('/', serveIndex);
   app.page('/index.html', serveIndex);
   app.page('/sidebar', serveIndex);
 
-  for (const [route, [file, contentType]] of Object.entries(STATIC_ASSETS)) {
-    app.api(
-      route,
-      () => new HttpResponse(readFileSync(join(__dirname, file), 'utf-8'), { contentType }),
-      'GET'
-    );
+  for (const [route, { body, contentType }] of cachedStaticAssets.entries()) {
+    app.api(route, () => new HttpResponse(body, { contentType }), 'GET');
   }
 
   app.api(
@@ -92,12 +95,5 @@ const isMain =
 
 if (isMain) {
   const { app } = createSnakeSidecarApp();
-
-  watchFile(join(__dirname, 'main.mjs'), { interval: 2000 }, (curr, prev) => {
-    if (curr.mtimeMs !== prev.mtimeMs) {
-      process.exit(0);
-    }
-  }).unref();
-
   app.run();
 }
