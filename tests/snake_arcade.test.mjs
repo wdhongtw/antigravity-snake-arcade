@@ -4,27 +4,14 @@
  */
 
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSnakeSidecarApp } from '../sidecars/snake_ui/main.mjs';
 import { SnakeStore } from '../lib/snake_store.mjs';
 
-let passed = 0;
-let failed = 0;
-
-async function test(name, fn) {
-  try {
-    await fn();
-    passed++;
-    console.log(`  PASS  ${name}`);
-  } catch (err) {
-    failed++;
-    console.error(`  FAIL  ${name}:`, err);
-  }
-}
-
-await test('SnakeStore records runs, updates high scores, leaderboard, and settings', async () => {
+test('SnakeStore records runs, updates high scores, leaderboard, and settings', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'snake-test-'));
   try {
     const file = join(dir, 'state.json');
@@ -82,14 +69,15 @@ await test('SnakeStore records runs, updates high scores, leaderboard, and setti
   }
 });
 
-await test('Sidecar HTTP server serves /, static assets, and token-protected POST APIs', async () => {
+test('Sidecar HTTP server serves /, static assets, and token-protected POST APIs', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'snake-http-'));
   process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN = 'test-secret-token';
+  let app = null;
   try {
-    const { app } = createSnakeSidecarApp({
+    ({ app } = createSnakeSidecarApp({
       storagePath: join(dir, 'scores.json'),
       allowDefaultPort: true,
-    });
+    }));
     const server = await app.run();
     const port = server.address().port;
     const baseUrl = `http://127.0.0.1:${port}`;
@@ -148,17 +136,9 @@ await test('Sidecar HTTP server serves /, static assets, and token-protected POS
     assert.equal(authRes.status, 200);
     const authJson = await authRes.json();
     assert.equal(authJson.highScores.wrap, 880);
-
-    await app.close();
   } finally {
+    await app?.close();
     delete process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN;
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
-if (failed > 0) {
-  console.error(`\n${failed} test(s) failed.`);
-  process.exit(1);
-} else {
-  console.log(`\nAll ${passed} test(s) passed.`);
-}
